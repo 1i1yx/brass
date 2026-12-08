@@ -2,7 +2,7 @@
 
 A small toolbox of calculators for Minecraft and the Create mod. It's styled after [cobalt.tools](https://cobalt.tools) and available in English and Russian.
 
-**Storage:** stack calculator · loot splitter · storage planner · recipe multiplier
+**Storage:** stack calculator · loot splitter · storage planner · recipe multiplier · material list visualizer (Litematica txt/csv)
 **Create:** stress calculator · gear ratio finder · steam boiler planner · tank & vault sizer · fluid converter · sequenced assembly · train travel time
 **World:** nether coordinates · travel time · experience calculator · tick converter · smelting & fuel · beacon pyramid · circle generator
 **Counters:** named tallies with stack and shulker buttons
@@ -13,7 +13,7 @@ A small toolbox of calculators for Minecraft and the Create mod. It's styled aft
 
 ## Run it
 
-It's plain HTML, CSS and JS with no build step. Open `index.html`, or serve the folder with any static host (GitHub Pages works).
+It's plain HTML, CSS and JS with no build step. All icons are original pixel art drawn in code (`icons.js`), so there are no texture files. Open `index.html`, or serve the folder with any static host (GitHub Pages works).
 
 ## Translations
 

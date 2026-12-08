@@ -1,6 +1,7 @@
 /* Russian strings for brass. keys are the English source text used in app.js. */
 window.BRASS_RU = {
   /* shell */
+  'tab:home': 'главная', 'tab:storage': 'склад', 'tab:world': 'мир', 'tab:counter': 'счёт', 'tab:settings': 'опции', 'tab:about': 'инфо',
   'home': 'главная',
   'storage': 'хранение',
   'create': 'create',
@@ -104,6 +105,36 @@ window.BRASS_RU = {
   'fits in inventory?': 'влезет в инвентарь?',
   'breakdown': 'разбивка',
   'unnamed': 'без названия',
+
+  /* material list */
+  'material list': 'список материалов',
+  'paste a schematic material list and get a pretty, checkable shopping list with block icons.': 'вставьте список материалов схемы и получите наглядный список покупок с иконками блоков и отметками.',
+  'paste a material list': 'вставьте список материалов',
+  'works with litematica exports (txt or csv) and simple lines like <code>stone bricks 4210</code>, <code>64x glass</code> or <code>iron ingot: 3sh</code>.': 'понимает экспорт litematica (txt или csv) и простые строки вроде <code>каменные кирпичи 4210</code>, <code>64x стекло</code> или <code>железный слиток: 3шл</code>.',
+  'sort': 'сортировка',
+  'most first': 'по количеству',
+  'a → z': 'а → я',
+  'list order': 'как в списке',
+  'show': 'вид',
+  'cards': 'карточки',
+  'compact': 'таблица',
+  'hide finished': 'скрыть собранное',
+  'load example': 'пример',
+  'clear': 'очистить',
+  'copy list': 'копировать список',
+  'copy what\'s missing': 'копировать недостающее',
+  'reset progress': 'сбросить прогресс',
+  'progress reset': 'прогресс сброшен',
+  'nothing missing': 'всё собрано',
+  'paste a list above — one item per line, or a litematica table': 'вставьте список выше — по предмету в строке или таблицу litematica',
+  'collected': 'собрано',
+  'done': 'готово',
+  'undo': 'вернуть',
+  '{0} kinds of material': 'видов материалов: {0}',
+  'share of each material': 'доля каждого материала',
+  'shulkers still to gather': 'шалкеров осталось собрать',
+  'materials finished': 'материалов собрано',
+  'everything is collected': 'всё собрано',
 
   /* recipe multiplier */
   'recipe multiplier': 'множитель рецептов',

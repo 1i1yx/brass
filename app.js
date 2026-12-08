@@ -159,6 +159,11 @@ const CATS = {
 const TOOLS = [];
 const tool = x => TOOLS.push(x);
 const toolUrl = x => `#${x.cat}-${x.id}`;
+const PX = { stacks: 'shulker', split: 'bundle', planner: 'barrel', craft: 'craft', materials: 'list', stress: 'gauge', rpm: 'cog2', boiler: 'flame', tanks: 'tank', fluids: 'bucket', seq: 'mechanism', train: 'cart', nether: 'portal', travel: 'compass', xp: 'orb', ticks: 'clock', smelt: 'furnace', beacon: 'beacon', circle: 'pearl' };
+/** pixel sprite <img> (falls back to the line icon if canvas is unavailable) */
+const pix = (name, fallback = 'list') => { const src = window.BrassIcons?.get(name); return src ? `<img class="px" src="${src}" alt="" draggable="false">` : icon(fallback); };
+const ico = (sprite, color = '#555', fallback) => `<span class="ico" style="--c:${color}">${pix(sprite, fallback)}</span>`;
+const toolIco = x => ico(PX[x.id] || 'list', x.color, x.ico);
 
 /** editable rows list kept in ctx.rows[key] */
 function rows(c, key, cols, defaults, opts = {}) {
@@ -277,6 +282,143 @@ tool({
       <div class="scroll"><table><thead><tr><th>${t('ingredient')}</th><th class="n">${t('total')}</th><th>${t('as stacks')}</th></tr></thead><tbody>
       ${c.rows.ing.map(r => { const n = crafts * (num(r.n) || 0); return `<tr><td>${esc(r.name) || '—'}</td><td class="n">${fmt(n)}</td><td>${bdText(bd(n, 64))}</td></tr>`; }).join('')}
       </tbody></table></div>`));
+  },
+});
+
+/* ---------- material list visualizer ---------- */
+const SAMPLE_MATS = {
+  en: `+----------------------+-------+---------+-----------+
+| Item                 | Total | Missing | Available |
++----------------------+-------+---------+-----------+
+| Stone Bricks         | 4210  | 4210    | 0         |
+| Deepslate Tiles      | 1405  | 1405    | 0         |
+| Spruce Planks        | 1832  | 1200    | 632       |
+| Spruce Log           | 296   | 296     | 0         |
+| Glass Pane           | 640   | 640     | 0         |
+| Oak Slab             | 380   | 0       | 380       |
+| White Wool           | 210   | 210     | 0         |
+| Andesite Alloy       | 220   | 220     | 0         |
+| Copper Sheet         | 96    | 96      | 0         |
+| Brass Ingot          | 64    | 64      | 0         |
+| Lantern              | 48    | 48      | 0         |
+| Iron Block           | 12    | 12      | 0         |
++----------------------+-------+---------+-----------+`,
+  ru: `+--------------------------+-------+------------+------+
+| Предмет                  | Всего | Не хватает | Есть |
++--------------------------+-------+------------+------+
+| Каменные кирпичи         | 4210  | 4210       | 0    |
+| Глубинносланцевая плитка | 1405  | 1405       | 0    |
+| Еловые доски             | 1832  | 1200       | 632  |
+| Еловое бревно            | 296   | 296        | 0    |
+| Стеклянная панель        | 640   | 640        | 0    |
+| Дубовая плита            | 380   | 0          | 380  |
+| Белая шерсть             | 210   | 210        | 0    |
+| Андезитовый сплав        | 220   | 220        | 0    |
+| Медный лист              | 96    | 96         | 0    |
+| Латунный слиток          | 64    | 64         | 0    |
+| Фонарь                   | 48    | 48         | 0    |
+| Железный блок            | 12    | 12         | 0    |
++--------------------------+-------+------------+------+`,
+};
+const UNIT_RE = '(?:sh|st|dc|k|шл|ст|бс|к)';
+/** reads litematica txt/csv tables and loose "name count" / "64x name" lines */
+function parseMaterials(text) {
+  const out = new Map();
+  const add = (name, total, have = 0) => {
+    name = String(name).trim().replace(/^"|"$/g, '').replace(/^(minecraft|create):/i, '').replace(/_/g, ' ').replace(/[\s:=\-–—]+$/, '');
+    if (!name || !(total > 0)) return;
+    const k = name.toLowerCase(), e = out.get(k);
+    if (e) { e.total += total; e.have += have; } else out.set(k, { key: k, name: name.charAt(0).toUpperCase() + name.slice(1), total, have, order: out.size });
+  };
+  for (const raw of String(text).split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || /^[+\-=|\s]+$/.test(line)) continue;
+    if (line.startsWith('|')) {
+      const cells = line.split('|').slice(1, -1).map(s => s.trim()), total = num(cells[1]), miss = num(cells[2]);
+      if (Number.isFinite(total)) add(cells[0], total, Number.isFinite(miss) ? clamp(total - miss, 0, total) : 0);
+      continue;
+    }
+    if (/^"[^"]*",/.test(line) || /^[^,]+,\s*"?\d+"?\s*(,|$)/.test(line)) {
+      const cells = [...line.matchAll(/(?:^|,)\s*("(?:[^"]|"")*"|[^,]*)/g)].map(m => m[1].replace(/^"|"$/g, '').replace(/""/g, '"').trim());
+      const total = Number(cells[1]), miss = Number(cells[2]);
+      if (Number.isFinite(total) && cells[1] !== '') add(cells[0], total, Number.isFinite(miss) && cells[2] !== '' ? clamp(total - miss, 0, total) : 0);
+      continue;
+    }
+    let m = line.match(new RegExp(`^(\\d[\\d.,]*\\s*${UNIT_RE}?)\\s*[x×х*]?\\s+(.+)$`, 'i'));
+    if (m && Number.isFinite(num(m[1]))) { add(m[2], num(m[1])); continue; }
+    m = line.match(new RegExp(`^(.+?)(?:\\s*[:=\\t]\\s*|\\s+[-–—x×х*]\\s*|\\s+)(\\d[\\d\\s.,]*\\s*${UNIT_RE}?)$`, 'i'));
+    if (m && Number.isFinite(num(m[2]))) add(m[1], num(m[2]));
+  }
+  return [...out.values()].map(e => ({ ...e, total: Math.round(e.total), have: Math.round(e.have) }));
+}
+const ONE = /sword|pickaxe|\baxe\b|shovel|\bhoe\b|helmet|chestplate|leggings|boots|bow\b|trident|shield|elytra|saddle|totem|potion|minecart|\bboat\b|\bbed\b|water bucket|lava bucket|milk bucket|shulker box|меч|кирк|топор|лопат|мотыг|шлем|нагрудник|поножи|ботинки|\bлук\b|трезубец|щит|элитр|седло|тотем|зель|вагонетк|лодк|кроват|ведро (воды|лавы|молока)|шалкеров/;
+const SIXTEEN = /ender pearl|snowball|\begg\b|\bsign\b|banner|honey bottle|armor stand|bucket|жемчуг|снежок|яйц|табличк|флаг|бутылочка мёда|стойка для брони|ведро/;
+const stackOf = n => ONE.test(n) ? 1 : SIXTEEN.test(n) ? 16 : 64;
+
+tool({
+  id: 'materials', cat: 'storage', name: 'material list', ico: 'list', color: '#4fb0c6',
+  desc: 'paste a schematic material list and get a pretty, checkable shopping list with block icons.',
+  html: () => `
+    <label class="field"><span>${t('paste a material list')}</span><textarea name="list" rows="7" spellcheck="false" data-noupdate-input>${esc(SAMPLE_MATS[lang] || SAMPLE_MATS.en)}</textarea></label>
+    <p class="hint">${t('works with litematica exports (txt or csv) and simple lines like <code>stone bricks 4210</code>, <code>64x glass</code> or <code>iron ingot: 3sh</code>.')}</p>
+    <div class="row">${seg(t('sort'), 'sort', [['count', t('most first')], ['name', t('a → z')], ['list', t('list order')]], 'count')}
+      ${seg(t('show'), 'view', [['grid', t('cards')], ['rows', t('compact')]], 'grid')}</div>
+    <div class="row">${check(t('hide finished'), 'hide', false)}
+      <button type="button" class="btn small" data-mat="sample">${t('load example')}</button><button type="button" class="btn small" data-mat="clear">${t('clear')}</button>
+      <button type="button" class="btn small" data-mat="copy">${t('copy list')}</button><button type="button" class="btn small" data-mat="copymiss">${t('copy what\'s missing')}</button>
+      <button type="button" class="btn small" data-mat="reset">${t('reset progress')}</button></div>
+    <div data-out></div>`,
+  mount(c) {
+    c.have = store.get('t:materials:have', {});
+    const saveHave = () => store.set('t:materials:have', c.have);
+    const ta = $('[name=list]', c.root);
+    let tm; ta.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(c.update, 220); });
+    c.root.addEventListener('change', e => {
+      const h = e.target.closest('[data-have]'); if (!h) return;
+      const it = c.items.find(x => x.key === h.dataset.have); if (!it) return;
+      c.have[it.key] = clamp(Math.round(num(h.value, it.stack)) || 0, 0, it.total); saveHave(); c.update();
+    });
+    c.root.addEventListener('click', e => {
+      const d = e.target.closest('[data-done]');
+      if (d) { const it = c.items.find(x => x.key === d.dataset.done); if (it) { c.have[it.key] = it.left ? it.total : 0; saveHave(); c.update(); } return; }
+      const b = e.target.closest('[data-mat]'); if (!b) return;
+      const act = b.dataset.mat, lines = (list) => list.map(x => `${x.name} — ${x.left !== undefined && act === 'copymiss' ? x.left : x.total} (${bdText(bd(act === 'copymiss' ? x.left : x.total, x.stack))})`).join('\n');
+      if (act === 'sample' || act === 'clear') { ta.value = act === 'sample' ? (SAMPLE_MATS[lang] || SAMPLE_MATS.en) : ''; ta.dispatchEvent(new Event('input', { bubbles: true })); c.update(); }
+      else if (act === 'reset') { c.have = {}; saveHave(); c.update(); toast(t('progress reset')); }
+      else if (act === 'copy') copy(lines(c.items));
+      else if (act === 'copymiss') copy(lines(c.items.filter(x => x.left > 0)) || t('nothing missing'));
+    });
+  },
+  run(c) {
+    const parsed = parseMaterials(c.raw('list'));
+    c.items = parsed.map(x => {
+      const n = x.name.toLowerCase(), stack = stackOf(n);
+      const have = clamp(c.have?.[x.key] ?? x.have, 0, x.total);
+      return { ...x, stack, have, left: x.total - have, slots: Math.ceil(x.total / stack), col: window.BrassIcons?.color(x.name) || '#888' };
+    });
+    if (!c.items.length) return c.out(nothing(t('paste a list above — one item per line, or a litematica table')));
+    const sort = c.raw('sort'), items = c.items.slice().sort(sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : sort === 'list' ? (a, b) => a.order - b.order : (a, b) => b.total - a.total);
+    const shown = c.on('hide') ? items.filter(x => x.left > 0) : items;
+    const total = items.reduce((a, x) => a + x.total, 0), have = items.reduce((a, x) => a + x.have, 0), slots = items.reduce((a, x) => a + x.slots, 0);
+    const leftSlots = items.reduce((a, x) => a + Math.ceil(x.left / x.stack), 0), done = items.filter(x => !x.left).length, pct = total ? have / total * 100 : 0;
+    const icon64 = x => window.BrassIcons ? `<img class="px mat-ico" src="${BrassIcons.material(x.name)}" alt="">` : '';
+    const card = x => `<div class="mat ${x.left ? '' : 'done'}" style="--mc:${x.col}">
+      ${icon64(x)}<div class="mat-body"><b title="${esc(x.name)}">${esc(x.name)}</b>
+      <div class="mat-count">${fmt(x.total)}</div><div class="mat-sub">${bdText(bd(x.total, x.stack))}</div>
+      <div class="meter"><i style="width:${x.have / x.total * 100}%;background:${x.left ? 'var(--mc)' : 'var(--green)'}"></i></div>
+      <div class="mat-foot"><input data-have="${esc(x.key)}" value="${x.have}" inputmode="decimal" aria-label="${t('collected')}" title="${t('collected')}"><span>/ ${fmt(x.total)}</span>
+      <button type="button" class="btn small ${x.left ? '' : 'on'}" data-done="${esc(x.key)}">${x.left ? t('done') : t('undo')}</button></div></div></div>`;
+    const row = x => `<tr class="${x.left ? '' : 'done'}"><td class="mat-cell">${icon64(x)}<span>${esc(x.name)}</span></td><td class="n">${fmt(x.total)}</td><td>${bdText(bd(x.total, x.stack))}</td>
+      <td class="n"><input data-have="${esc(x.key)}" value="${x.have}" inputmode="decimal" aria-label="${t('collected')}" class="mini"></td><td><button type="button" class="btn small ${x.left ? '' : 'on'}" data-done="${esc(x.key)}">${x.left ? '✓' : '↺'}</button></td></tr>`;
+    c.out(result(`<div class="label">${t('{0} kinds of material', items.length)}</div><div class="big">${plural(total, 'item')} ${muted('·')} ${plural(Math.ceil(slots / 27), 'shulker')}</div>
+      <div class="strip" role="img" aria-label="${t('share of each material')}">${items.map(x => `<span style="flex-grow:${x.total};background:${x.col}" title="${esc(x.name)} — ${fmt(x.total)}"></span>`).join('')}</div>
+      <div class="stats">${stat(fmt(total), t('items'))}${stat(fmt(slots), t('slots'))}${stat(fmt(Math.ceil(slots / 27)), t('shulker boxes'))}
+        ${stat(fmt(Math.ceil(leftSlots / 27)), t('shulkers still to gather'))}${stat(`${done} / ${items.length}`, t('materials finished'))}${stat(fmt(pct, 1) + '%', t('collected'))}</div>
+      <div class="meter"><i style="width:${pct}%;background:var(--accent)"></i></div>`)
+      + (c.raw('view') === 'rows'
+        ? `<div class="scroll"><table class="mat-table"><thead><tr><th>${t('item')}</th><th class="n">${t('total')}</th><th>${t('as stacks')}</th><th class="n">${t('collected')}</th><th></th></tr></thead><tbody>${shown.map(row).join('')}</tbody></table></div>`
+        : `<div class="mats">${shown.map(card).join('')}</div>`)
+      + (!shown.length ? `<div class="empty">${t('everything is collected')}</div>` : ''));
   },
 });
 
@@ -593,7 +735,11 @@ function mountTool(tl, root) {
   }
   const persist = () => { const o = {}; root.querySelectorAll('[name]').forEach(el => { o[el.name] = el.type === 'checkbox' ? el.checked : el.value; }); store.set('t:' + tl.id, o); };
   tl.mount?.(c);
-  root.addEventListener('input', e => { if (e.target.name) persist(); c.update(); });
+  root.addEventListener('input', e => {
+    if (e.target.name) persist();
+    if (e.target.closest('[data-have], [data-noupdate-input]')) return;
+    c.update();
+  });
   root.addEventListener('click', e => {
     const b = e.target.closest('.seg button');
     if (b) {
@@ -610,14 +756,15 @@ function mountTool(tl, root) {
 const content = $('#content');
 const narrow = () => matchMedia('(max-width: 760px)').matches;
 const TABS = [['', 'home', 'home'], ['storage', 'storage', 'box'], ['create', 'create', 'cog'], ['world', 'world', 'globe'], ['counter', 'counter', 'tally']];
+const tabLabel = n => (DICT[lang] && DICT[lang]['tab:' + n]) || t(n);
 function sidebar(active) {
   $('#sidebar').innerHTML = `<a class="logo" href="#" aria-label="${t('brass home')}">${cogLogo('var(--side)')}</a>`
-    + TABS.map(([h, n, i]) => `<a class="tab ${active === (h || 'home') ? 'active' : ''}" href="#${h}">${icon(i)}<span>${t(n)}</span></a>`).join('')
+    + TABS.map(([h, n, i]) => `<a class="tab ${active === (h || 'home') ? 'active' : ''}" href="#${h}">${pix(h || 'home', i)}<span>${tabLabel(n)}</span></a>`).join('')
     + `<div class="spacer"></div>`
-    + [['prefs', 'settings', 'sliders'], ['about', 'about', 'info']].map(([h, n, i]) => `<a class="tab ${active === h ? 'active' : ''}" href="#${h}">${icon(i)}<span>${t(n)}</span></a>`).join('');
+    + [['prefs', 'settings', 'sliders'], ['about', 'about', 'info']].map(([h, n, i]) => `<a class="tab ${active === h ? 'active' : ''}" href="#${h}">${pix(n, i)}<span>${tabLabel(n)}</span></a>`).join('');
 }
-const solo = (ico, color, title, sub, body) => `<div class="page solo" style="grid-template-columns:minmax(0,1fr)"><section class="panel" ${ico === 'tally' ? 'style="max-width:1100px"' : ''}>
-  <div class="panel-head"><span class="ico" style="--c:${color}">${icon(ico)}</span><div><h1>${title}</h1><p>${sub}</p></div></div>${body}</section></div>`;
+const solo = (sprite, color, title, sub, body) => `<div class="page solo" style="grid-template-columns:minmax(0,1fr)"><section class="panel" ${sprite === 'counter' ? 'style="max-width:1100px"' : ''}>
+  <div class="panel-head">${ico(sprite, color)}<div><h1>${title}</h1><p>${sub}</p></div></div>${body}</section></div>`;
 
 function renderHome() {
   const f = store.get('homefilter', 'all');
@@ -634,8 +781,8 @@ function renderHome() {
     const hay = x => [x.name, x.desc, x.cat, t(x.name), t(x.desc), t(x.cat)].join(' ').toLowerCase();
     const list = TOOLS.filter(x => (cat === 'all' || x.cat === cat) && (!q || hay(x).includes(q)));
     const counterHay = ['counter tally count', t('counters'), t('tally anything — mobs, trades, blocks mined — with stack-aware buttons.')].join(' ').toLowerCase();
-    $('#res').innerHTML = (list.map(x => `<a class="card" href="${toolUrl(x)}"><span class="ico" style="--c:${x.color}">${icon(x.ico)}</span><span><b>${t(x.name)}</b><small>${t(x.desc)}</small><span class="tag">${t(x.cat)}</span></span></a>`).join('')
-      + ((!q || counterHay.includes(q)) && cat === 'all' ? `<a class="card" href="#counter"><span class="ico" style="--c:#555">${icon('tally')}</span><span><b>${t('counters')}</b><small>${t('tally anything — mobs, trades, blocks mined — with stack-aware buttons.')}</small><span class="tag">${t('counter')}</span></span></a>` : ''))
+    $('#res').innerHTML = (list.map(x => `<a class="card" href="${toolUrl(x)}">${toolIco(x)}<span><b>${t(x.name)}</b><small>${t(x.desc)}</small><span class="tag">${t(x.cat)}</span></span></a>`).join('')
+      + ((!q || counterHay.includes(q)) && cat === 'all' ? `<a class="card" href="#counter">${ico('counter', '#8a8a8a', 'tally')}<span><b>${t('counters')}</b><small>${t('tally anything — mobs, trades, blocks mined — with stack-aware buttons.')}</small><span class="tag">${t('counter')}</span></span></a>` : ''))
       || `<div class="empty">${t('no tools match “{0}”', esc(q))}</div>`;
   };
   $('#q').addEventListener('input', draw);
@@ -652,16 +799,16 @@ function renderCat(key, id) {
   if (tl) store.set('last:' + key, tl.id);
   content.innerHTML = `<div class="page ${id && tl ? 'has-tool' : ''}">
     <nav class="subnav"><h2>${t(cat.name)}</h2><p>${t(cat.desc)}</p>
-      ${list.map(x => `<a class="navitem ${x === tl ? 'active' : ''}" href="${toolUrl(x)}"><span class="ico" style="--c:${x.color}">${icon(x.ico)}</span>${t(x.name)}</a>`).join('')}</nav>
+      ${list.map(x => `<a class="navitem ${x === tl ? 'active' : ''}" href="${toolUrl(x)}">${toolIco(x)}<span>${t(x.name)}</span></a>`).join('')}</nav>
     <section class="panel">${tl ? `<a class="btn small back" href="#${key}">${icon('back')} ${t(cat.name)}</a>
-      <div class="panel-head"><span class="ico" style="--c:${tl.color}">${icon(tl.ico)}</span><div><h1>${t(tl.name)}</h1><p>${t(tl.desc)}</p></div></div><div id="tool"></div>` : ''}</section></div>`;
+      <div class="panel-head">${toolIco(tl)}<div><h1>${t(tl.name)}</h1><p>${t(tl.desc)}</p></div></div><div id="tool"></div>` : ''}</section></div>`;
   if (tl) mountTool(tl, $('#tool'));
 }
 
 function renderCounter() {
   const list = store.get('counters', [{ name: t('diamonds'), n: 0, size: 64 }, { name: t('villager trades'), n: 0, size: 64 }]);
   const save = () => store.set('counters', list);
-  content.innerHTML = solo('tally', '#555', t('counters'), t('tap the number to add one. everything is saved in this browser.'),
+  content.innerHTML = solo('counter', '#8a8a8a', t('counters'), t('tap the number to add one. everything is saved in this browser.'),
     `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn accent" id="addc">${icon('plus')} ${t('new counter')}</button><button class="btn" id="resetall">${icon('reset')} ${t('reset all to 0')}</button></div>
     <div class="counters" id="cl"></div>`);
   const card = (c, i) => `<div class="counter" data-i="${i}">
@@ -694,7 +841,7 @@ function renderCounter() {
 function renderPrefs() {
   const segH = (name, opts, val) => `<div class="seg" data-pref="${name}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(v) === String(val) ? 'active' : ''}">${l}</button>`).join('')}</div>`;
   const dot = k => `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${ACCENTS[k][0]};margin-right:7px"></span>`;
-  content.innerHTML = solo('sliders', '#555', t('settings'), t('saved in this browser only.'), `
+  content.innerHTML = solo('settings', '#d0342c', t('settings'), t('saved in this browser only.'), `
     <div class="section"><h3>${t('language')}</h3><p>${t('auto follows your browser language.')}</p>${segH('lang', [['auto', t('auto')], ['en', 'english'], ['ru', 'русский']], settings.lang)}</div>
     <div class="section"><h3>${t('theme')}</h3><p>${t('auto follows your system.')}</p>${segH('theme', [['auto', t('auto')], ['light', t('light')], ['dark', t('dark')]], settings.theme)}</div>
     <div class="section"><h3>${t('accent')}</h3><p>${t('pick your favourite create material.')}</p>${segH('accent', Object.keys(ACCENTS).map(k => [k, dot(k) + t(k)]), settings.accent)}</div>
@@ -713,7 +860,7 @@ function renderPrefs() {
 
 function renderAbout() {
   content.innerHTML = `<div class="page solo" style="grid-template-columns:minmax(0,1fr)"><section class="panel">
-    <div class="panel-head"><span class="ico" style="--c:var(--accent);color:var(--accent-ink)">${cogLogo('var(--accent)')}</span><div><h1>${t('about brass')}</h1><p>${t('a small toolbox for block game maths.')}</p></div></div>
+    <div class="panel-head">${ico('about', '#d0342c')}<div><h1>${t('about brass')}</h1><p>${t('a small toolbox for block game maths.')}</p></div></div>
     <div class="prose">
       <p>${t('brass is a set of quick calculators for minecraft and the create mod: stacks and shulkers, splitting loot, storage plans, counters, stress, gearing, boilers, fluids, sequenced assembly, trains and more.')}</p>
       <p>${t('no accounts, no ads, no tracking. everything runs in your browser and your inputs are remembered locally so tools open where you left off.')}</p>
