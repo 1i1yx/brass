@@ -42,6 +42,8 @@ const PL = {
   craft: [['craft', 'crafts'], ['крафт', 'крафта', 'крафтов']],
   dchest: [['double chest', 'double chests'], ['большой сундук', 'больших сундука', 'больших сундуков']],
   block: [['block', 'blocks'], ['блок', 'блока', 'блоков']],
+  step: [['step', 'steps'], ['шаг', 'шага', 'шагов']],
+  level: [['level', 'levels'], ['уровень', 'уровня', 'уровней']],
 };
 function plural(n, key) {
   const [en, ru] = PL[key];
@@ -65,6 +67,8 @@ const P = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/>',
   back: '<path d="M15 6l-6 6 6 6"/>',
+  undo: '<path d="M9 14l-4-4 4-4"/><path d="M5 10h11a4 4 0 0 1 0 8h-1"/>',
+  upload: '<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M7 9l5-5 5 5"/><path d="M12 4v12"/>',
   reset: '<path d="M20 11a8.1 8.1 0 0 0-15.5-2m-.5-4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/>',
   layers: '<path d="M12 4L4 8l8 4 8-4z"/><path d="M4 12l8 4 8-4M4 16l8 4 8-4"/>',
   split: '<path d="M8 3H3v5M16 3h5v5M3 3l7.536 7.536A5 5 0 0 1 12 14.07V21M21 3l-7.536 7.536A5 5 0 0 0 12 14.07"/>',
@@ -139,7 +143,10 @@ function fmtTime(sec) {
   return h ? `${h}${hs} ${m}${ms} ${s}${ss}` : `${m}${ms} ${s}${ss}`;
 }
 
-const field = (label, name, val = '', o = {}) => `<label class="field ${o.cls || ''}"><span>${label}</span><input name="${name}" value="${esc(val)}" ${o.text ? '' : 'inputmode="decimal"'} autocomplete="off" spellcheck="false"></label>`;
+/** inputs start empty: the example value is only a placeholder, and tools calculate with it until you type */
+const field = (label, name, val = '', o = {}) => `<label class="field ${o.cls || ''}"><span>${label}</span><input name="${name}" value="" placeholder="${esc(val)}" ${o.text ? '' : 'inputmode="decimal"'} autocomplete="off" spellcheck="false"></label>`;
+/** value of a row cell, falling back to its placeholder */
+const rv = (r, k) => { const v = r?.[k]; return v !== undefined && v !== null && String(v) !== '' ? v : (r?._ph?.[k] ?? ''); };
 const seg = (label, name, opts, val) => `<div class="field"><span>${label}</span><div class="seg" data-name="${name}">${opts.map(([v, l]) => `<button type="button" data-v="${esc(v)}" class="${String(v) === String(val) ? 'active' : ''}">${l}</button>`).join('')}</div><input type="hidden" name="${name}" value="${esc(val)}"></div>`;
 const sel = (label, name, opts, val) => `<label class="field"><span>${label}</span><select name="${name}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
 const check = (label, name, val) => `<label class="check"><input type="checkbox" name="${name}" ${val ? 'checked' : ''}><span>${label}</span></label>`;
@@ -159,20 +166,22 @@ const CATS = {
 const TOOLS = [];
 const tool = x => TOOLS.push(x);
 const toolUrl = x => `#${x.cat}-${x.id}`;
-const PX = { stacks: 'shulker', split: 'bundle', planner: 'barrel', craft: 'craft', materials: 'list', stress: 'gauge', rpm: 'cog2', boiler: 'flame', tanks: 'tank', fluids: 'bucket', seq: 'mechanism', train: 'cart', nether: 'portal', travel: 'compass', xp: 'orb', ticks: 'clock', smelt: 'furnace', beacon: 'beacon', circle: 'pearl' };
-/** pixel sprite <img> (falls back to the line icon if canvas is unavailable) */
-const pix = (name, fallback = 'list') => { const src = window.BrassIcons?.get(name); return src ? `<img class="px" src="${src}" alt="" draggable="false">` : icon(fallback); };
-const ico = (sprite, color = '#555', fallback) => `<span class="ico" style="--c:${color}">${pix(sprite, fallback)}</span>`;
-const toolIco = x => ico(PX[x.id] || 'list', x.color, x.ico);
+/* inventory icons from minecraft.wiki, saved in img/ */
+const GIFS = new Set(['travel', 'ticks']);
+const pix = name => `<img class="px" src="img/${name}.${GIFS.has(name) ? 'gif' : 'png'}" alt="" draggable="false">`;
+const ico = (name, color = '#555') => `<span class="ico" style="--c:${color}">${pix(name)}</span>`;
+const toolIco = x => ico(x.id, x.color);
+const itemImg = (name, o) => window.BrassItems ? BrassItems.img(name, o) : '';
 
 /** editable rows list kept in ctx.rows[key] */
 function rows(c, key, cols, defaults, opts = {}) {
-  c.rows[key] ??= structuredClone(defaults);
+  const toPh = row => { const o = { _ph: {} }; for (const col of cols) { if (col.options) o[col.k] = row[col.k]; else { o[col.k] = ''; o._ph[col.k] = row[col.k] ?? ''; } } return o; };
+  c.rows[key] ??= defaults.map(toPh);
   const st = c.rows[key];
   const box = $(`[data-rows="${key}"]`, c.root);
   const cell = (col, r) => col.options
     ? `<select data-k="${col.k}" aria-label="${col.label}">${col.options.map(([v, l]) => `<option value="${esc(v)}" ${String(r[col.k]) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`
-    : `<input data-k="${col.k}" value="${esc(r[col.k] ?? '')}" aria-label="${col.label}" placeholder="${esc(col.label)}" ${col.num ? 'inputmode="decimal"' : ''} autocomplete="off" spellcheck="false">`;
+    : `<input data-k="${col.k}" value="${esc(r[col.k] ?? '')}" aria-label="${col.label}" placeholder="${esc(r._ph?.[col.k] || col.label)}" ${col.num ? 'inputmode="decimal"' : ''} autocomplete="off" spellcheck="false">`;
   const render = () => {
     box.innerHTML = `<div class="rowhead">${cols.map(col => `<span style="${col.options ? 'flex:2.2 1 0' : ''}">${col.label}</span>`).join('')}</div>`
       + st.map((r, i) => `<div class="rowline" data-i="${i}">${cols.map(col => cell(col, r)).join('')}<button type="button" class="icon-btn" data-del aria-label="${t('remove row')}">${icon('trash')}</button></div>`).join('')
@@ -186,7 +195,7 @@ function rows(c, key, cols, defaults, opts = {}) {
     c.saveRows();
   });
   box.addEventListener('click', e => {
-    if (e.target.closest('[data-add]')) st.push(structuredClone(opts.blank || defaults[0] || {}));
+    if (e.target.closest('[data-add]')) st.push(toPh(opts.blank || defaults[0] || {}));
     else if (e.target.closest('[data-del]')) st.splice(+e.target.closest('[data-i]').dataset.i, 1);
     else return;
     render(); c.saveRows(); c.update();
@@ -256,7 +265,7 @@ tool({
       { blank: { name: '', count: '', size: 64 } });
   },
   run(c) {
-    const list = c.rows.items.map(r => { const size = +r.size || 64, n = Math.max(0, Math.round(num(r.count, size))) || 0; return { ...r, n, size, slots: Math.ceil(n / size) }; });
+    const list = c.rows.items.map(r => { const size = +r.size || 64, n = Math.max(0, Math.round(num(rv(r, 'count'), size))) || 0; return { ...r, name: rv(r, 'name'), n, size, slots: Math.ceil(n / size) }; });
     const slots = list.reduce((a, r) => a + r.slots, 0);
     c.out(result(`<div class="label">${t('everything fits in')}</div><div class="big">${plural(Math.ceil(slots / 27), 'shulker')} <span class="accent">·</span> ${plural(Math.ceil(slots / 54), 'dchest')}</div>
       <div class="stats">${stat(fmt(slots), t('slots'))}${stat(fmt(Math.ceil(slots / 27)), t('shulker boxes'))}${stat(fmt(Math.ceil(slots / 54)), t('double chests'))}
@@ -280,7 +289,7 @@ tool({
     c.out(result(`<div class="label">${t('you need')}</div><div class="big">${plural(crafts, 'craft')}</div>
       <div class="stats">${stat(fmt(crafts), t('crafts'))}${stat(fmt(crafts * per), t('items produced'))}${stat(fmt(crafts * per - want), t('extra'))}</div>
       <div class="scroll"><table><thead><tr><th>${t('ingredient')}</th><th class="n">${t('total')}</th><th>${t('as stacks')}</th></tr></thead><tbody>
-      ${c.rows.ing.map(r => { const n = crafts * (num(r.n) || 0); return `<tr><td>${esc(r.name) || '—'}</td><td class="n">${fmt(n)}</td><td>${bdText(bd(n, 64))}</td></tr>`; }).join('')}
+      ${c.rows.ing.map(r => { const n = crafts * (num(rv(r, 'n')) || 0); return `<tr><td>${esc(rv(r, 'name')) || '—'}</td><td class="n">${fmt(n)}</td><td>${bdText(bd(n, 64))}</td></tr>`; }).join('')}
       </tbody></table></div>`));
   },
 });
@@ -359,12 +368,15 @@ tool({
   id: 'materials', cat: 'storage', name: 'material list', ico: 'list', color: '#4fb0c6',
   desc: 'paste a schematic material list and get a pretty, checkable shopping list with block icons.',
   html: () => `
-    <label class="field"><span>${t('paste a material list')}</span><textarea name="list" rows="7" spellcheck="false" data-noupdate-input>${esc(SAMPLE_MATS[lang] || SAMPLE_MATS.en)}</textarea></label>
-    <p class="hint">${t('works with litematica exports (txt or csv) and simple lines like <code>stone bricks 4210</code>, <code>64x glass</code> or <code>iron ingot: 3sh</code>.')}</p>
+    <label class="field"><span>${t('paste a material list')}</span><textarea name="list" rows="7" spellcheck="false" data-noupdate-input placeholder="${esc(SAMPLE_MATS[lang] || SAMPLE_MATS.en)}"></textarea></label>
+    <div class="drop" data-drop><input type="file" accept=".litematic,.nbt,.schem,.schematic,.txt,.csv" hidden data-file>
+      <button type="button" class="btn small" data-mat="upload" data-nosnap>${icon('upload')} ${t('upload a schematic')}</button>
+      <span>${t('or drop a <code>.litematic</code>, <code>.nbt</code> or <code>.schem</code> file here. it is read in your browser and never uploaded.')}</span></div>
+    <p class="hint">${t('works with litematica exports (txt or csv) and simple lines like <code>stone bricks 4210</code>, <code>64x glass</code> or <code>iron ingot: 3sh</code>. the greyed-out example is used until you type.')}</p>
     <div class="row">${seg(t('sort'), 'sort', [['count', t('most first')], ['name', t('a → z')], ['list', t('list order')]], 'count')}
       ${seg(t('show'), 'view', [['grid', t('cards')], ['rows', t('compact')]], 'grid')}</div>
     <div class="row">${check(t('hide finished'), 'hide', false)}
-      <button type="button" class="btn small" data-mat="sample">${t('load example')}</button><button type="button" class="btn small" data-mat="clear">${t('clear')}</button>
+      <button type="button" class="btn small" data-mat="clear">${t('clear')}</button>
       <button type="button" class="btn small" data-mat="copy">${t('copy list')}</button><button type="button" class="btn small" data-mat="copymiss">${t('copy what\'s missing')}</button>
       <button type="button" class="btn small" data-mat="reset">${t('reset progress')}</button></div>
     <div data-out></div>`,
@@ -373,6 +385,26 @@ tool({
     const saveHave = () => store.set('t:materials:have', c.have);
     const ta = $('[name=list]', c.root);
     let tm; ta.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(c.update, 220); });
+    const setList = text => { snapList(); ta.value = text; ta.dispatchEvent(new Event('input', { bubbles: true })); clearTimeout(tm); c.update(); };
+    const snapList = () => ta.dispatchEvent(new Event('input', { bubbles: true }));
+    const load = async file => {
+      if (!file) return;
+      try {
+        if (/\.(txt|csv)$/i.test(file.name)) return setList(await file.text());
+        if (!window.BrassNBT) throw new Error('reader missing');
+        const r = await BrassNBT.count(file);
+        if (!r.items.length) return toast(t('no blocks found in that file'));
+        setList(r.items.map(x => `${BrassItems.nameOf(x.id)} ${x.n}`).join('\n'));
+        toast(t('read {0} blocks from {1}', fmt(r.blocks), file.name));
+      } catch (err) { console.warn(err); toast(t('could not read that file') + ': ' + (err.message || err)); }
+    };
+    const fi = $('[data-file]', c.root), dz = $('[data-drop]', c.root);
+    fi.onchange = () => { load(fi.files[0]); fi.value = ''; };
+    for (const el of [dz, ta]) {
+      el.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('over'); });
+      el.addEventListener('dragleave', () => dz.classList.remove('over'));
+      el.addEventListener('drop', e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); dz.classList.remove('over'); load(e.dataTransfer.files[0]); });
+    }
     c.root.addEventListener('change', e => {
       const h = e.target.closest('[data-have]'); if (!h) return;
       const it = c.items.find(x => x.key === h.dataset.have); if (!it) return;
@@ -383,7 +415,8 @@ tool({
       if (d) { const it = c.items.find(x => x.key === d.dataset.done); if (it) { c.have[it.key] = it.left ? it.total : 0; saveHave(); c.update(); } return; }
       const b = e.target.closest('[data-mat]'); if (!b) return;
       const act = b.dataset.mat, lines = (list) => list.map(x => `${x.name} — ${x.left !== undefined && act === 'copymiss' ? x.left : x.total} (${bdText(bd(act === 'copymiss' ? x.left : x.total, x.stack))})`).join('\n');
-      if (act === 'sample' || act === 'clear') { ta.value = act === 'sample' ? (SAMPLE_MATS[lang] || SAMPLE_MATS.en) : ''; ta.dispatchEvent(new Event('input', { bubbles: true })); c.update(); }
+      if (act === 'upload') fi.click();
+      else if (act === 'clear') setList('');
       else if (act === 'reset') { c.have = {}; saveHave(); c.update(); toast(t('progress reset')); }
       else if (act === 'copy') copy(lines(c.items));
       else if (act === 'copymiss') copy(lines(c.items.filter(x => x.left > 0)) || t('nothing missing'));
@@ -401,7 +434,7 @@ tool({
     const shown = c.on('hide') ? items.filter(x => x.left > 0) : items;
     const total = items.reduce((a, x) => a + x.total, 0), have = items.reduce((a, x) => a + x.have, 0), slots = items.reduce((a, x) => a + x.slots, 0);
     const leftSlots = items.reduce((a, x) => a + Math.ceil(x.left / x.stack), 0), done = items.filter(x => !x.left).length, pct = total ? have / total * 100 : 0;
-    const icon64 = x => window.BrassIcons ? `<img class="px mat-ico" src="${BrassIcons.material(x.name)}" alt="">` : '';
+    const icon64 = x => itemImg(x.name);
     const card = x => `<div class="mat ${x.left ? '' : 'done'}" style="--mc:${x.col}">
       ${icon64(x)}<div class="mat-body"><b title="${esc(x.name)}">${esc(x.name)}</b>
       <div class="mat-count">${fmt(x.total)}</div><div class="mat-sub">${bdText(bd(x.total, x.stack))}</div>
@@ -422,6 +455,69 @@ tool({
   },
 });
 
+/* ---------- recipe tree ---------- */
+const ITEM_NAME = id => t(window.BrassItems ? BrassItems.nameOf(id) : id);
+const itemIco = id => itemImg(BrassItems.nameOf(id), { create: BrassItems.isCreate(id), cls: 'px tree-ico' });
+tool({
+  id: 'recipes', cat: 'storage', name: 'recipe tree', ico: 'tree', color: '#b0793d',
+  desc: 'everything an item is made from, down to raw materials, with the crafts at each step.',
+  html: () => {
+    const R = window.BrassItems?.R || {};
+    const opts = Object.keys(R).map(id => [id, ITEM_NAME(id)]).sort((a, b) => a[1].localeCompare(b[1]));
+    return `<div class="fields">${sel(t('item'), 'item', opts, 'mechanical_crafter')}${field(t('how many'), 'n', '16')}</div>
+    <div class="row">${check(t('break smelted items down to ores'), 'smelt', true)}${check(t('open the whole tree'), 'open', false)}
+      <button type="button" class="btn small" data-send data-nosnap>${t('send totals to material list')}</button></div>
+    <div data-out></div>
+    <p class="hint">${t('recipes are the vanilla 1.21 and Create 6 defaults; modpacks often change them. wood is shown as oak.')}</p>`;
+  },
+  mount(c) {
+    $('[data-send]', c.root).onclick = () => {
+      if (!c.raws?.length) return;
+      const list = c.raws.map(([id, n]) => `${BrassItems.nameOf(id)} ${n}`).join('\n');
+      store.set('t:materials', { ...store.get('t:materials', {}), list });
+      location.hash = toolUrl(TOOLS.find(x => x.id === 'materials'));
+    };
+  },
+  run(c) {
+    const R = BrassItems.R, target = c.raw('item'), want = Math.max(0, Math.ceil(c.v('n')));
+    if (!R[target] || !(want > 0)) return c.out(nothing());
+    const smelt = c.on('smelt'), leaf = id => !R[id] || (!smelt && R[id].via === 'smelting');
+    /* order items so every item comes before its ingredients, then pass demand down */
+    const order = [], seen = new Set();
+    const visit = id => { if (seen.has(id)) return; seen.add(id); if (!leaf(id)) for (const k in R[id].in) visit(k); order.push(id); };
+    visit(target); order.reverse();
+    const need = { [target]: want }, crafts = {}, extra = {};
+    for (const id of order) {
+      if (leaf(id) || !need[id]) continue;
+      const r = R[id], k = Math.ceil(need[id] / r.out - 1e-9);
+      crafts[id] = k; extra[id] = Math.round((k * r.out - need[id]) * 10) / 10;
+      for (const [i, q] of Object.entries(r.in)) need[i] = (need[i] || 0) + k * q;
+    }
+    const raws = order.filter(leaf).map(id => [id, need[id]]).sort((a, b) => b[1] - a[1]);
+    c.raws = raws;
+    const steps = order.filter(id => crafts[id]).reverse();
+    const via = id => t(R[id].via || 'crafting');
+    /* the tree itself: amounts for this branch only */
+    const open = c.on('open');
+    const node = (id, n, depth) => {
+      const head = `<span class="tn">${itemIco(id)}<b>${fmt(n)}</b> ${esc(ITEM_NAME(id))}`;
+      if (leaf(id) || depth > 12) return `<li class="leaf">${head}${R[id] && !smelt ? ` ${muted('· ' + via(id))}` : ''}</span></li>`;
+      const r = R[id], k = Math.ceil(n / r.out - 1e-9);
+      return `<li><details ${open || depth < 2 ? 'open' : ''}><summary>${head} ${muted(`· ${via(id)} ×${fmt(k)}${r.note ? ' · ' + t(r.note) : ''}`)}</span></summary>
+        <ul>${Object.entries(r.in).map(([i, q]) => node(i, k * q, depth + 1)).join('')}</ul></details></li>`;
+    };
+    const items = raws.reduce((a, [, n]) => a + n, 0);
+    c.out(result(`<div class="label">${t('raw materials for {0}', `${fmt(want)} × ${esc(ITEM_NAME(target))}`)}</div>
+      <div class="big">${plural(items, 'item')} ${muted('·')} ${plural(steps.length, 'step')}</div>
+      <div class="raws">${raws.map(([id, n]) => `<div class="raw" data-copy="${n}" title="${t('click to copy')}">${itemIco(id)}<div><b>${fmt(n)}</b><span>${esc(ITEM_NAME(id))}</span><small>${bdText(bd(n, 64))}</small></div></div>`).join('')}</div>`)
+      + `<h3 class="sub">${t('tree')}</h3><ul class="tree">${node(target, want, 0)}</ul>
+      <h3 class="sub">${t('crafting order')}</h3><div class="scroll"><table><thead><tr><th>${t('item')}</th><th>${t('method')}</th><th class="n">${t('times')}</th><th class="n">${t('makes')}</th><th class="n">${t('spare')}</th></tr></thead><tbody>
+      ${steps.map(id => `<tr><td class="mat-cell">${itemIco(id)}<span>${esc(ITEM_NAME(id))}</span></td><td>${via(id)}</td><td class="n">${fmt(crafts[id])}</td><td class="n">${fmt(Math.floor(crafts[id] * R[id].out))}</td><td class="n">${extra[id] >= 1 ? fmt(Math.floor(extra[id])) : '—'}</td></tr>`).join('')}
+      </tbody></table></div>`);
+    c.root.querySelectorAll('.raw').forEach(el => el.onclick = () => copy(el.dataset.copy));
+  },
+});
+
 /* ================= CREATE TOOLS ================= */
 const SRC = [['crank', 'hand crank', 256], ['wheel', 'water wheel', 256], ['lwheel', 'large water wheel', 512], ['steam', 'steam engine (per boiler level)', 16384], ['creative', 'creative motor', 16384], ['custom', 'other / custom', 0]];
 const USE = [['press', 'mechanical press', 8], ['crusher', 'crushing wheel', 8], ['mixer', 'mechanical mixer', 4], ['millstone', 'millstone', 4], ['saw', 'mechanical saw', 4], ['drill', 'mechanical drill', 4], ['deployer', 'deployer', 4], ['pump', 'mechanical pump', 4], ['bearing', 'mechanical bearing', 4], ['piston', 'mechanical piston', 4], ['pulley', 'rope pulley', 4], ['turntable', 'turntable', 4], ['fan', 'encased fan', 2], ['arm', 'mechanical arm', 2], ['crafter', 'mechanical crafter', 2], ['custom', 'other / custom', 0]];
@@ -435,14 +531,14 @@ tool({
   mount(c) {
     rows(c, 'src', [{ k: 'p', label: t('source'), options: SRC.map(([v, l]) => [v, t(l)]) }, { k: 'n', label: t('count'), num: true }, { k: 'su', label: t('su each'), num: true }],
       [{ p: 'lwheel', n: '4', su: '512' }, { p: 'crank', n: '1', su: '256' }],
-      { blank: { p: 'wheel', n: '1', su: '256' }, onChange(r, k) { if (k === 'p') { const s = SRC.find(x => x[0] === r.p); if (s && s[2]) r.su = String(s[2]); return true; } } });
+      { blank: { p: 'wheel', n: '1', su: '256' }, onChange(r, k) { if (k === 'p') { const s = SRC.find(x => x[0] === r.p); if (s && s[2]) { r.su = ''; (r._ph ??= {}).su = String(s[2]); } return true; } } });
     rows(c, 'use', [{ k: 'p', label: t('machine'), options: USE.map(([v, l]) => [v, t(l)]) }, { k: 'n', label: t('count'), num: true }, { k: 'rpm', label: t('rpm'), num: true }, { k: 'imp', label: t('su / rpm'), num: true }],
       [{ p: 'press', n: '2', rpm: '32', imp: '8' }, { p: 'mixer', n: '1', rpm: '64', imp: '4' }, { p: 'fan', n: '3', rpm: '32', imp: '2' }],
-      { blank: { p: 'press', n: '1', rpm: '32', imp: '8' }, onChange(r, k) { if (k === 'p') { const s = USE.find(x => x[0] === r.p); if (s && s[2]) r.imp = String(s[2]); return true; } } });
+      { blank: { p: 'press', n: '1', rpm: '32', imp: '8' }, onChange(r, k) { if (k === 'p') { const s = USE.find(x => x[0] === r.p); if (s && s[2]) { r.imp = ''; (r._ph ??= {}).imp = String(s[2]); } return true; } } });
   },
   run(c) {
-    const cap = c.rows.src.reduce((a, r) => a + (num(r.n) || 0) * (num(r.su) || 0), 0);
-    const parts = c.rows.use.map(r => ({ name: t((USE.find(x => x[0] === r.p) || [, 'machine'])[1]), su: (num(r.n) || 0) * (num(r.rpm) || 0) * (num(r.imp) || 0) }));
+    const cap = c.rows.src.reduce((a, r) => a + (num(rv(r, 'n')) || 0) * (num(rv(r, 'su')) || 0), 0);
+    const parts = c.rows.use.map(r => ({ name: t((USE.find(x => x[0] === r.p) || [, 'machine'])[1]), su: (num(rv(r, 'n')) || 0) * (num(rv(r, 'rpm')) || 0) * (num(rv(r, 'imp')) || 0) }));
     const use = parts.reduce((a, p) => a + p.su, 0), pct = cap ? use / cap * 100 : use ? Infinity : 0;
     const col = pct > 100 ? 'var(--red)' : pct > 80 ? 'var(--yellow)' : 'var(--green)';
     const top = parts.filter(p => p.su).sort((a, b) => b.su - a.su).slice(0, 6);
@@ -560,7 +656,7 @@ tool({
     c.out(result(`<div class="label">${t('expect to start about')}</div><div class="big">${fmt(starts)} × ${base}</div>
       <div class="stats">${stat(fmt(starts), base)}${stat(fmt(starts * loops * c.rows.steps.length), t('deployer / machine passes'))}${stat(fmt(starts - want), t('expected scrap'))}${stat(fmt(ch * 100, 1) + '%', t('success chance'))}</div>
       <div class="scroll"><table><thead><tr><th>${t('step item')}</th><th class="n">${t('total')}</th><th>${t('as stacks')}</th></tr></thead><tbody>
-      ${c.rows.steps.map(r => { const n = starts * loops * (num(r.n) || 0); return `<tr><td>${esc(r.name) || '—'}</td><td class="n">${fmt(n)}</td><td>${bdText(bd(n, 64))}</td></tr>`; }).join('')}
+      ${c.rows.steps.map(r => { const n = starts * loops * (num(rv(r, 'n')) || 0); return `<tr><td>${esc(rv(r, 'name')) || '—'}</td><td class="n">${fmt(n)}</td><td>${bdText(bd(n, 64))}</td></tr>`; }).join('')}
       </tbody></table></div><p class="hint">${t('scrap is random, so this is an average — keep ~10% spare.')}</p>`));
   },
 });
@@ -634,6 +730,116 @@ tool({
       <div class="stats">${stat(fmt(pts), t('points'))}${stat(fmt(xpAt(hi)), t('total points at level {0}', hi))}${stat(fmt(Math.ceil(pts / 7)), t('bottles o\' enchanting (avg 7)'))}
       ${stat(fmt(Math.ceil(pts / 10)), t('blaze kills (10 xp)'))}${stat(fmt(Math.ceil(pts / 5)), t('enderman kills (5 xp)'))}${stat(fmt(Math.ceil(pts / 0.7)), t('iron ingots smelted (0.7 xp)'))}</div>
       <p class="hint">${t('each level above 30 costs far more points than the last — enchant at 30 and keep your levels low.')}</p>`));
+  },
+});
+
+/* ---------- enchanting & anvil ---------- */
+/* key: [english name, max level, book cost multiplier] */
+const ENCH = {
+  protection: ['Protection', 4, 1], fire_protection: ['Fire Protection', 4, 1], blast_protection: ['Blast Protection', 4, 2], projectile_protection: ['Projectile Protection', 4, 1],
+  thorns: ['Thorns', 3, 4], respiration: ['Respiration', 3, 2], aqua_affinity: ['Aqua Affinity', 1, 2], swift_sneak: ['Swift Sneak', 3, 4],
+  feather_falling: ['Feather Falling', 4, 1], depth_strider: ['Depth Strider', 3, 2], frost_walker: ['Frost Walker', 2, 2], soul_speed: ['Soul Speed', 3, 4],
+  sharpness: ['Sharpness', 5, 1], smite: ['Smite', 5, 1], bane_of_arthropods: ['Bane of Arthropods', 5, 1], knockback: ['Knockback', 2, 1],
+  fire_aspect: ['Fire Aspect', 2, 2], looting: ['Looting', 3, 2], sweeping_edge: ['Sweeping Edge', 3, 2],
+  efficiency: ['Efficiency', 5, 1], silk_touch: ['Silk Touch', 1, 4], fortune: ['Fortune', 3, 2],
+  power: ['Power', 5, 1], punch: ['Punch', 2, 2], flame: ['Flame', 1, 2], infinity: ['Infinity', 1, 4],
+  multishot: ['Multishot', 1, 2], piercing: ['Piercing', 4, 1], quick_charge: ['Quick Charge', 3, 1],
+  impaling: ['Impaling', 5, 2], riptide: ['Riptide', 3, 2], loyalty: ['Loyalty', 3, 1], channeling: ['Channeling', 1, 4],
+  density: ['Density', 5, 1], breach: ['Breach', 4, 2], wind_burst: ['Wind Burst', 3, 2],
+  luck_of_the_sea: ['Luck of the Sea', 3, 2], lure: ['Lure', 3, 2],
+  unbreaking: ['Unbreaking', 3, 1], mending: ['Mending', 1, 2],
+};
+const EXCL = [['protection', 'fire_protection', 'blast_protection', 'projectile_protection'], ['sharpness', 'smite', 'bane_of_arthropods', 'density', 'breach'],
+  ['silk_touch', 'fortune'], ['infinity', 'mending'], ['depth_strider', 'frost_walker'], ['riptide', 'loyalty'], ['riptide', 'channeling'], ['multishot', 'piercing']];
+const ARMOR = ['protection', 'fire_protection', 'blast_protection', 'projectile_protection', 'thorns'], TOOLX = ['efficiency', 'silk_touch', 'fortune'], UM = ['unbreaking', 'mending'];
+const GEAR = {
+  sword: ['Diamond Sword', ['sharpness', 'smite', 'bane_of_arthropods', 'knockback', 'fire_aspect', 'looting', 'sweeping_edge', ...UM]],
+  pickaxe: ['Diamond Pickaxe', [...TOOLX, ...UM]], axe: ['Diamond Axe', [...TOOLX, 'sharpness', 'smite', 'bane_of_arthropods', ...UM]],
+  shovel: ['Diamond Shovel', [...TOOLX, ...UM]], hoe: ['Diamond Hoe', [...TOOLX, ...UM]],
+  helmet: ['Diamond Helmet', [...ARMOR, 'respiration', 'aqua_affinity', ...UM]], chestplate: ['Diamond Chestplate', [...ARMOR, ...UM]],
+  leggings: ['Diamond Leggings', [...ARMOR, 'swift_sneak', ...UM]], boots: ['Diamond Boots', [...ARMOR, 'feather_falling', 'depth_strider', 'frost_walker', 'soul_speed', ...UM]],
+  bow: ['Bow', ['power', 'punch', 'flame', 'infinity', ...UM]], crossbow: ['Crossbow', ['multishot', 'piercing', 'quick_charge', ...UM]],
+  trident: ['Trident', ['impaling', 'riptide', 'loyalty', 'channeling', ...UM]], mace: ['Mace', ['density', 'breach', 'smite', 'bane_of_arthropods', 'wind_burst', 'fire_aspect', ...UM]],
+  fishing_rod: ['Fishing Rod', ['luck_of_the_sea', 'lure', ...UM]], other: ['Elytra', UM],
+};
+/* sensible defaults: max level, first of each exclusive group */
+const ENCH_DEF = { fire_protection: 0, blast_protection: 0, projectile_protection: 0, smite: 0, bane_of_arthropods: 0, breach: 0, silk_touch: 0, infinity: 0, frost_walker: 0, riptide: 0, piercing: 0, knockback: 0 };
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
+const enchName = (k, l) => `${t(ENCH[k][0])}${ENCH[k][1] > 1 ? ' ' + ROMAN[l] : ''}`;
+const pen = w => 2 ** w - 1;
+
+/** cheapest order to put all books on the item. books: [{k, l, v}], prior: work count of the item. returns steps or null */
+function anvilPlan(books, prior, cap) {
+  const n = books.length, FULL = (1 << n) - 1;
+  const val = new Array(1 << n).fill(0);
+  for (let m = 1; m <= FULL; m++) { const b = 31 - Math.clz32(m & -m); val[m] = val[m & (m - 1)] + books[b].v; }
+  /* book[m] / item[m]: Map work → {cost, from} for merging book set m alone, or the item plus book set m */
+  const bk = Array.from({ length: 1 << n }, () => new Map()), it = Array.from({ length: 1 << n }, () => new Map());
+  const put = (map, w, cost, from) => { const e = map.get(w); if (!e || cost < e.cost) map.set(w, { cost, from }); };
+  for (let i = 0; i < n; i++) put(bk[1 << i], 0, 0, null);
+  put(it[0], prior, 0, null);
+  for (let m = 1; m <= FULL; m++) {
+    /* books merged among themselves */
+    if (m & (m - 1)) for (let a = (m - 1) & m; a; a = (a - 1) & m) {
+      const b = m ^ a; if (!b) continue;
+      for (const [wa, ea] of bk[a]) for (const [wb, eb] of bk[b]) {
+        const step = val[b] + pen(wa) + pen(wb); if (step >= cap) continue;
+        put(bk[m], Math.max(wa, wb) + 1, ea.cost + eb.cost + step, { a, b, wa, wb, step, book: true });
+      }
+    }
+    /* item (holding a) + a merged book b */
+    for (let b = m; b; b = (b - 1) & m) {
+      const a = m ^ b;
+      for (const [wa, ea] of it[a]) for (const [wb, eb] of bk[b]) {
+        const step = val[b] + pen(wa) + pen(wb); if (step >= cap) continue;
+        put(it[m], Math.max(wa, wb) + 1, ea.cost + eb.cost + step, { a, b, wa, wb, step, book: false });
+      }
+    }
+  }
+  let best = null;
+  for (const [w, e] of it[FULL]) if (!best || e.cost < best.e.cost || (e.cost === best.e.cost && w < best.w)) best = { w, e };
+  if (!best) return null;
+  const steps = [];
+  const walkBook = (m, w) => { const e = bk[m].get(w); if (!e.from) return; walkBook(e.from.a, e.from.wa); walkBook(e.from.b, e.from.wb); steps.push({ left: e.from.a, right: e.from.b, cost: e.from.step, book: true }); };
+  const walkItem = (m, w) => { const e = it[m].get(w); if (!e.from) return; walkItem(e.from.a, e.from.wa); walkBook(e.from.b, e.from.wb); steps.push({ left: e.from.a, right: e.from.b, cost: e.from.step, book: false }); };
+  walkItem(FULL, best.w);
+  return { steps, total: best.e.cost, work: best.w };
+}
+
+tool({
+  id: 'enchant', cat: 'world', name: 'enchanting & anvil', ico: 'anvil', color: '#6d5bd0',
+  desc: 'the cheapest order to combine enchanted books on an anvil, with the level cost of every step.',
+  html: () => `<div class="fields">${sel(t('item'), 'gear', Object.entries(GEAR).map(([k, [n]]) => [k, t(k === 'other' ? 'elytra / shield / other' : k.replace('_', ' '))]), 'sword')}
+      ${field(t('times the item was already on an anvil'), 'prior', '0')}</div>
+    <div class="fields ench">${Object.entries(ENCH).map(([k, [, max]]) => `<div data-ench="${k}">${sel(t(ENCH[k][0]), 'e_' + k, [[0, '—'], ...Array.from({ length: max }, (_, i) => [i + 1, max > 1 ? ROMAN[i + 1] : '✓'])], ENCH_DEF[k] ?? max)}</div>`).join('')}</div>
+    <div class="row">${check(t('allow steps of 40+ levels (creative only)'), 'creative', false)}</div>
+    <div data-out></div>
+    <p class="hint">${t('assumes one enchanted book per enchantment. anvil costs grow with every use, so the order matters — the plan below is the cheapest possible.')}</p>`,
+  run(c) {
+    const gear = GEAR[c.raw('gear')] ? c.raw('gear') : 'sword', [gname, list] = GEAR[gear], ok = new Set(list);
+    c.root.querySelectorAll('[data-ench]').forEach(el => { el.hidden = !ok.has(el.dataset.ench); });
+    const prior = clamp(Math.floor(c.v('prior')) || 0, 0, 10);
+    const books = list.map(k => ({ k, l: +c.raw('e_' + k) || 0 })).filter(b => b.l > 0).map(b => ({ ...b, v: b.l * ENCH[b.k][2] }));
+    if (!books.length) return c.out(nothing(t('pick at least one enchantment')));
+    const clash = EXCL.map(g => books.filter(b => g.includes(b.k))).filter(g => g.length > 1);
+    if (clash.length) return c.out(result(`<div class="label">${t('these enchantments cannot go on the same item')}</div><div class="big">${clash.map(g => g.map(b => esc(t(ENCH[b.k][0]))).join(' + ')).join(' · ')}</div>`));
+    if (books.length > 10) return c.out(nothing(t('too many books at once')));
+    const creative = c.on('creative');
+    let plan = anvilPlan(books, prior, creative ? Infinity : 40), tooExp = false;
+    if (!plan) { plan = anvilPlan(books, prior, Infinity); tooExp = true; }
+    const label = m => books.filter((_, i) => m >> i & 1).map(b => enchName(b.k, b.l)).join(', ');
+    const itemName = esc(t(gear === 'other' ? 'item' : gear.replace('_', ' ')));
+    const levels = plan.steps.map(s => s.cost), maxStep = Math.max(...levels);
+    const xpPts = levels.reduce((a, l) => a + xpAt(l), 0);
+    c.out(result(`<div class="label">${t('{0} steps on the anvil', plan.steps.length)}</div>
+      <div class="big">${t('{0} levels in total', fmt(plan.total))}</div>
+      <div class="stats">${stat(fmt(plan.total), t('levels'))}${stat(fmt(maxStep), t('most expensive step'))}${stat(fmt(xpPts), t('xp points if you start each step at that level'))}${stat(fmt(plan.work), t('anvil uses on the finished item'))}</div>
+      ${tooExp ? `<p class="warn">${t('too expensive! in survival at least one step costs 40 levels or more. drop an enchantment, or apply some with an enchanting table first.')}</p>` : ''}`)
+      + `<ol class="steps">${plan.steps.map(s => `<li class="${!creative && s.cost >= 40 ? 'bad' : ''}"><div class="anv">
+          <span class="side">${s.book ? itemImg('Enchanted Book', { cls: 'px tree-ico' }) : itemImg(gname, { cls: 'px tree-ico' })}<span>${s.book ? `${t('book')}: ${label(s.left)}` : `${itemName}${s.left ? ` (${label(s.left)})` : ''}`}</span></span>
+          <span class="plus">+</span>
+          <span class="side">${itemImg('Enchanted Book', { cls: 'px tree-ico' })}<span>${t('book')}: ${label(s.right)}</span></span></div>
+          <b class="cost">${plural(s.cost, 'level')}</b></li>`).join('')}</ol>`);
   },
 });
 
@@ -714,12 +920,16 @@ tool({
 });
 
 /* ================= tool mounting ================= */
+const UNDO = new Map();
+let undoCtl = null;
+const undoBtn = () => { const b = $('#undo'); if (b) b.disabled = !(undoCtl && undoCtl.depth()); };
+const undoButton = () => `<button type="button" class="btn small undo-btn" id="undo" data-nosnap disabled title="${t('undo')} (ctrl+z)">${icon('undo')} ${t('undo')}</button>`;
 function mountTool(tl, root) {
   const saved = store.get('t:' + tl.id, {});
   const c = {
     root, t: tl,
     rows: store.get('t:' + tl.id + ':rows', {}),
-    raw: n => $(`[name="${n}"]`, root)?.value ?? '',
+    raw: n => { const el = $(`[name="${n}"]`, root); if (!el) return ''; return el.value.trim() === '' && el.placeholder ? el.placeholder : el.value; },
     on: n => !!$(`[name="${n}"]`, root)?.checked,
     stack: () => +c.raw('size') || settings.stack || 64,
     v: n => num(c.raw(n), c.stack()),
@@ -730,10 +940,32 @@ function mountTool(tl, root) {
   root.innerHTML = tl.html();
   for (const [k, v] of Object.entries(saved)) {
     const el = $(`[name="${k}"]`, root); if (!el) continue;
-    if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
+    if (el.type === 'checkbox') el.checked = !!v; else if (el.type === 'hidden' || v !== el.placeholder) el.value = v;
     $(`.seg[data-name="${k}"]`, root)?.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.v === String(v)));
   }
   const persist = () => { const o = {}; root.querySelectorAll('[name]').forEach(el => { o[el.name] = el.type === 'checkbox' ? el.checked : el.value; }); store.set('t:' + tl.id, o); };
+  /* undo: snapshot the saved state at the start of each burst of edits */
+  const sk = 't:' + tl.id, snapNow = () => JSON.stringify([store.get(sk, {}), store.get(sk + ':rows', {}), store.get(sk + ':have', null)]);
+  const hist = UNDO.get(tl.id) || []; UNDO.set(tl.id, hist);
+  let lastSnap = 0;
+  const snap = () => {
+    const now = Date.now(), quiet = now - lastSnap > 800; lastSnap = now;
+    if (!quiet) return;
+    const s = snapNow(); if (hist[hist.length - 1] !== s) { hist.push(s); if (hist.length > 60) hist.shift(); }
+    undoBtn();
+  };
+  root.addEventListener('input', snap, true);
+  root.addEventListener('change', e => { if (e.target.closest('[data-have]')) snap(); }, true);
+  root.addEventListener('click', e => { if (e.target.closest('button:not([data-nosnap]), .seg button')) snap(); }, true);
+  undoCtl = {
+    depth: () => hist.length,
+    undo: () => {
+      let s = hist.pop(); if (s === snapNow()) s = hist.pop();
+      if (!s) return undoBtn();
+      const [v, r, h] = JSON.parse(s); store.set(sk, v); store.set(sk + ':rows', r); if (h !== null) store.set(sk + ':have', h);
+      const y = content.scrollTop; route(); content.scrollTop = y; toast(t('undone'));
+    },
+  };
   tl.mount?.(c);
   root.addEventListener('input', e => {
     if (e.target.name) persist();
@@ -759,12 +991,12 @@ const TABS = [['', 'home', 'home'], ['storage', 'storage', 'box'], ['create', 'c
 const tabLabel = n => (DICT[lang] && DICT[lang]['tab:' + n]) || t(n);
 function sidebar(active) {
   $('#sidebar').innerHTML = `<a class="logo" href="#" aria-label="${t('brass home')}">${cogLogo('var(--side)')}</a>`
-    + TABS.map(([h, n, i]) => `<a class="tab ${active === (h || 'home') ? 'active' : ''}" href="#${h}">${pix(h || 'home', i)}<span>${tabLabel(n)}</span></a>`).join('')
+    + TABS.map(([h, n, i]) => `<a class="tab ${active === (h || 'home') ? 'active' : ''}" href="#${h}">${pix(h || 'home')}<span>${tabLabel(n)}</span></a>`).join('')
     + `<div class="spacer"></div>`
-    + [['prefs', 'settings', 'sliders'], ['about', 'about', 'info']].map(([h, n, i]) => `<a class="tab ${active === h ? 'active' : ''}" href="#${h}">${pix(n, i)}<span>${tabLabel(n)}</span></a>`).join('');
+    + [['prefs', 'settings', 'sliders'], ['about', 'about', 'info']].map(([h, n, i]) => `<a class="tab ${active === h ? 'active' : ''}" href="#${h}">${pix(n)}<span>${tabLabel(n)}</span></a>`).join('');
 }
-const solo = (sprite, color, title, sub, body) => `<div class="page solo" style="grid-template-columns:minmax(0,1fr)"><section class="panel" ${sprite === 'counter' ? 'style="max-width:1100px"' : ''}>
-  <div class="panel-head">${ico(sprite, color)}<div><h1>${title}</h1><p>${sub}</p></div></div>${body}</section></div>`;
+const solo = (sprite, color, title, sub, body, extra = '') => `<div class="page solo" style="grid-template-columns:minmax(0,1fr)"><section class="panel" ${sprite === 'counter' ? 'style="max-width:1100px"' : ''}>
+  <div class="panel-head">${ico(sprite, color)}<div><h1>${title}</h1><p>${sub}</p></div>${extra}</div>${body}</section></div>`;
 
 function renderHome() {
   const f = store.get('homefilter', 'all');
@@ -782,7 +1014,7 @@ function renderHome() {
     const list = TOOLS.filter(x => (cat === 'all' || x.cat === cat) && (!q || hay(x).includes(q)));
     const counterHay = ['counter tally count', t('counters'), t('tally anything — mobs, trades, blocks mined — with stack-aware buttons.')].join(' ').toLowerCase();
     $('#res').innerHTML = (list.map(x => `<a class="card" href="${toolUrl(x)}">${toolIco(x)}<span><b>${t(x.name)}</b><small>${t(x.desc)}</small><span class="tag">${t(x.cat)}</span></span></a>`).join('')
-      + ((!q || counterHay.includes(q)) && cat === 'all' ? `<a class="card" href="#counter">${ico('counter', '#8a8a8a', 'tally')}<span><b>${t('counters')}</b><small>${t('tally anything — mobs, trades, blocks mined — with stack-aware buttons.')}</small><span class="tag">${t('counter')}</span></span></a>` : ''))
+      + ((!q || counterHay.includes(q)) && cat === 'all' ? `<a class="card" href="#counter">${ico('counter', '#8a8a8a')}<span><b>${t('counters')}</b><small>${t('tally anything — mobs, trades, blocks mined — with stack-aware buttons.')}</small><span class="tag">${t('counter')}</span></span></a>` : ''))
       || `<div class="empty">${t('no tools match “{0}”', esc(q))}</div>`;
   };
   $('#q').addEventListener('input', draw);
@@ -801,16 +1033,19 @@ function renderCat(key, id) {
     <nav class="subnav"><h2>${t(cat.name)}</h2><p>${t(cat.desc)}</p>
       ${list.map(x => `<a class="navitem ${x === tl ? 'active' : ''}" href="${toolUrl(x)}">${toolIco(x)}<span>${t(x.name)}</span></a>`).join('')}</nav>
     <section class="panel">${tl ? `<a class="btn small back" href="#${key}">${icon('back')} ${t(cat.name)}</a>
-      <div class="panel-head">${toolIco(tl)}<div><h1>${t(tl.name)}</h1><p>${t(tl.desc)}</p></div></div><div id="tool"></div>` : ''}</section></div>`;
-  if (tl) mountTool(tl, $('#tool'));
+      <div class="panel-head">${toolIco(tl)}<div><h1>${t(tl.name)}</h1><p>${t(tl.desc)}</p></div>${undoButton()}</div><div id="tool"></div>` : ''}</section></div>`;
+  if (tl) { mountTool(tl, $('#tool')); $('#undo').onclick = () => undoCtl?.undo(); undoBtn(); }
 }
 
 function renderCounter() {
   const list = store.get('counters', [{ name: t('diamonds'), n: 0, size: 64 }, { name: t('villager trades'), n: 0, size: 64 }]);
   const save = () => store.set('counters', list);
+  const keep = () => { COUNTER_UNDO.push(JSON.stringify(list)); if (COUNTER_UNDO.length > 100) COUNTER_UNDO.shift(); undoBtn(); };
+  undoCtl = { depth: () => COUNTER_UNDO.length, undo: () => { const s = COUNTER_UNDO.pop(); if (!s) return; list.splice(0, list.length, ...JSON.parse(s)); save(); draw(); undoBtn(); toast(t('undone')); } };
   content.innerHTML = solo('counter', '#8a8a8a', t('counters'), t('tap the number to add one. everything is saved in this browser.'),
     `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn accent" id="addc">${icon('plus')} ${t('new counter')}</button><button class="btn" id="resetall">${icon('reset')} ${t('reset all to 0')}</button></div>
-    <div class="counters" id="cl"></div>`);
+    <div class="counters" id="cl"></div>`, undoButton());
+  $('#undo').onclick = () => undoCtl?.undo();
   const card = (c, i) => `<div class="counter" data-i="${i}">
     <div class="top"><input data-name value="${esc(c.name)}" aria-label="${t('counter name')}" placeholder="${t('name')}"><button class="icon-btn" data-act="del" aria-label="${t('delete counter')}">${icon('trash')}</button></div>
     <div class="count" data-act="+1" title="${t('click to add 1')}">${fmt(c.n)}</div>
@@ -822,6 +1057,7 @@ function renderCounter() {
   $('#cl').addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const i = +b.closest('[data-i]').dataset.i, c = list[i], a = b.dataset.act;
+    keep();
     if (a === 'del') list.splice(i, 1);
     else if (a === 'zero') c.n = 0;
     else c.n += { '+1': 1, '-1': -1, '+st': c.size, '-st': -c.size, '+sh': c.size * 27 }[a] || 0;
@@ -830,13 +1066,14 @@ function renderCounter() {
   $('#cl').addEventListener('input', e => {
     const i = +e.target.closest('[data-i]')?.dataset.i; if (Number.isNaN(i)) return;
     if (e.target.matches('[data-name]')) list[i].name = e.target.value;
-    if (e.target.matches('[data-size]')) { list[i].size = +e.target.value; save(); draw(); return; }
+    if (e.target.matches('[data-size]')) { keep(); list[i].size = +e.target.value; save(); draw(); return; }
     save();
   });
-  $('#addc').onclick = () => { list.push({ name: t('counter {0}', list.length + 1), n: 0, size: settings.stack }); save(); draw(); $('#cl .counter:last-child input').select(); };
-  $('#resetall').onclick = () => { list.forEach(c => { c.n = 0; }); save(); draw(); toast(t('all counters reset')); };
-  draw();
+  $('#addc').onclick = () => { keep(); list.push({ name: t('counter {0}', list.length + 1), n: 0, size: settings.stack }); save(); draw(); $('#cl .counter:last-child input').select(); };
+  $('#resetall').onclick = () => { keep(); list.forEach(c => { c.n = 0; }); save(); draw(); toast(t('all counters reset')); };
+  draw(); undoBtn();
 }
+const COUNTER_UNDO = [];
 
 function renderPrefs() {
   const segH = (name, opts, val) => `<div class="seg" data-pref="${name}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(v) === String(val) ? 'active' : ''}">${l}</button>`).join('')}</div>`;
@@ -875,6 +1112,7 @@ function setLang() {
   document.documentElement.lang = lang;
 }
 function route() {
+  undoCtl = null;
   const h = decodeURIComponent(location.hash.slice(1));
   const [a, ...rest] = h.split('-'), b = rest.join('-');
   const tabKey = CATS[a] ? a : ['counter', 'prefs', 'about'].includes(h) ? h : 'home';
@@ -888,6 +1126,7 @@ function route() {
 }
 addEventListener('hashchange', route);
 addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.closest?.('input:not([type=checkbox]), textarea, select')) { e.preventDefault(); undoCtl?.undo(); return; }
   if ((e.key === '/' || e.code === 'Slash') && !e.target.closest('input, select, textarea')) { e.preventDefault(); if (location.hash && location.hash !== '#') location.hash = ''; setTimeout(() => $('#q')?.focus(), 0); }
 });
 let lastNarrow = narrow();
